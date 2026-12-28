@@ -7,20 +7,12 @@
         "cron": "7,22,37,52 * * * *"
       }
     ],
-    "workflow_dispatch": {
-      "inputs": {
-        "practice": {
-          "description": "Practice: the question and the press on the kept file, and no publish.",
-          "type": "boolean",
-          "default": false
-        }
-      }
-    }
+    "workflow_dispatch": {}
   },
   "permissions": {},
   "env": {
-    "PROGRAMS": "0a9282f7f51ff2a3c66fbae5f95b45af5689f32c",
-    "PUBLIC": "This press put no version out. An earlier one may have: look at the releases page."
+    "PROGRAMS": "7d036c1513f3ee698973bc1996d6b7a4d46cdfca",
+    "PUBLIC": "This run put no version out. An earlier one may have: look at the releases page."
   },
   "jobs": {
     "offer": {
@@ -41,6 +33,7 @@
         "cancel-in-progress": false
       },
       "timeout-minutes": 15,
+      "continue-on-error": true,
       "outputs": {
         "ready": "${{ steps.offer.outputs.ready }}",
         "title": "${{ steps.offer.outputs.title }}",
@@ -50,12 +43,23 @@
         "input": "${{ steps.offer.outputs.input }}",
         "final": "${{ steps.offer.outputs.final }}",
         "kept": "${{ steps.offer.outputs.kept }}",
-        "said": "${{ steps.stopped.outputs.said }}"
+        "practiced_ready": "${{ steps.check.outputs.ready }}",
+        "practiced_title": "${{ steps.check.outputs.title }}",
+        "practiced_version": "${{ steps.check.outputs.version }}",
+        "practiced_commit": "${{ steps.check.outputs.commit }}",
+        "practiced_build_run": "${{ steps.check.outputs.build_run }}",
+        "practiced_input": "${{ steps.check.outputs.input }}",
+        "practiced_final": "${{ steps.check.outputs.final }}",
+        "practiced_kept": "${{ steps.check.outputs.kept }}",
+        "practiced_mark": "${{ steps.check.outputs.mark }}",
+        "said": "${{ steps.stopped.outputs.said }}",
+        "word": "${{ steps.stopped.outputs.word }}",
+        "whole": "${{ steps.whole.outputs.whole }}"
       },
       "steps": [
         {
           "name": "node",
-          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\necho \"$NODE_SHA256  node.tgz\" | shasum -a 256 -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
+          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\nsum=\"shasum -a 256\"; command -v shasum > /dev/null || sum=sha256sum\necho \"$NODE_SHA256  node.tgz\" | $sum -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
         },
         {
           "name": "room",
@@ -67,8 +71,48 @@
             "persist-credentials": false,
             "path": "room",
             "fetch-depth": 1,
-            "sparse-checkout": "/record.json\n/scripts/",
+            "sparse-checkout": "/record.json",
             "sparse-checkout-cone-mode": false
+          }
+        },
+        {
+          "name": "practiced",
+          "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "with": {
+            "repository": "${{ secrets.ROOM }}",
+            "ref": "practiced",
+            "ssh-key": "${{ secrets.ROOM_KEY }}",
+            "persist-credentials": false,
+            "path": "practiced",
+            "fetch-depth": 1,
+            "sparse-checkout": "/record.json",
+            "sparse-checkout-cone-mode": false
+          },
+          "continue-on-error": true
+        },
+        {
+          "name": "word",
+          "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "with": {
+            "repository": "${{ secrets.ROOM }}",
+            "ref": "word",
+            "ssh-key": "${{ secrets.ROOM_KEY }}",
+            "persist-credentials": false,
+            "path": "word",
+            "fetch-depth": 1
+          },
+          "continue-on-error": true
+        },
+        {
+          "name": "programs",
+          "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "with": {
+            "repository": "${{ secrets.ROOM }}",
+            "ref": "programs",
+            "ssh-key": "${{ secrets.ROOM_KEY }}",
+            "persist-credentials": false,
+            "path": "programs",
+            "fetch-depth": 1
           }
         },
         {
@@ -76,16 +120,29 @@
           "env": {
             "ROOM_GIVEN": "${{ secrets.ROOM != '' }}"
           },
-          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: Do not press again. Tell an agent: this repository does not hold the name of the signing room.'\n[ -e \"$GITHUB_WORKSPACE/room/record.json\" ] || exit 0\n[ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: Do not press again. Tell an agent: the programs are not the reviewed ones.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/room\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/room\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: Press again: open this run, then \"Re-run failed jobs\". If the same line comes back, tell an agent.'"
+          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; printf same > \"$RUNNER_TEMP/traverse-word\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: An agent repairs this: this repository does not hold the name of the signing room.'\n[ \"$(git -C \"$GITHUB_WORKSPACE/programs\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: An agent repairs this: the programs are not the reviewed ones.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: It tries again by itself. If the same word stays, an agent repairs it.'"
+        },
+        {
+          "name": "word",
+          "continue-on-error": true,
+          "run": "node \"$RUNNER_TEMP/open/scripts/one-tap/word.mjs\""
+        },
+        {
+          "name": "check",
+          "id": "check",
+          "continue-on-error": true,
+          "env": {
+            "HERE_TOKEN": "${{ github.token }}"
+          },
+          "run": "set -euo pipefail\nif [ ! -e \"$GITHUB_WORKSPACE/practiced/record.json\" ]; then exit 0; fi\nKEPT_COMMIT=\"$(git -C \"$GITHUB_WORKSPACE/practiced\" rev-parse HEAD)\" node \"$RUNNER_TEMP/open/scripts/one-tap/again.mjs\" check"
         },
         {
           "name": "offer",
           "id": "offer",
           "env": {
-            "HERE_TOKEN": "${{ github.token }}",
-            "PRACTICE": "${{ inputs.practice }}"
+            "HERE_TOKEN": "${{ github.token }}"
           },
-          "run": "set -euo pipefail\nif [ ! -e \"$GITHUB_WORKSPACE/room/record.json\" ]; then\n  echo 'offer: Done. Nothing is signed yet' | tee -a \"$GITHUB_STEP_SUMMARY\"\n  echo 'ready=no' >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\nKEPT_COMMIT=\"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD)\" node \"$RUNNER_TEMP/open/scripts/one-tap/offer.mjs\""
+          "run": "set -euo pipefail\nrm -f \"$RUNNER_TEMP/traverse-said\" \"$RUNNER_TEMP/traverse-word\"\nif [ ! -e \"$GITHUB_WORKSPACE/room/record.json\" ]; then\n  echo 'offer: Done. Nothing is signed yet' | tee -a \"$GITHUB_STEP_SUMMARY\"\n  echo 'ready=no' >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\nKEPT_COMMIT=\"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD)\" node \"$RUNNER_TEMP/open/scripts/one-tap/offer.mjs\""
         },
         {
           "name": "mark",
@@ -108,15 +165,20 @@
           }
         },
         {
+          "name": "whole",
+          "id": "whole",
+          "run": "echo 'whole=yes' >> \"$GITHUB_OUTPUT\""
+        },
+        {
           "name": "stopped",
           "id": "stopped",
           "if": "failure()",
-          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\nprintf '%s\\n' 'offer: STOPPED. '\"$PUBLIC\"' Next: Press again: open this run, then \"Re-run failed jobs\". If the same line comes back, tell an agent.' >> \"$GITHUB_STEP_SUMMARY\"\nfi\necho 'said=yes' >> \"$GITHUB_OUTPUT\""
+          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\nprintf '%s\\n' 'offer: STOPPED. '\"$PUBLIC\"' Next: It tries again by itself. If the same word stays, an agent repairs it.' >> \"$GITHUB_STEP_SUMMARY\"\nfi\nword=$(cat \"$RUNNER_TEMP/traverse-word\" 2>/dev/null || true)\n[[ $word =~ ^[a-z0-9-]{1,90}$ ]] || word=step\nprintf 'said=yes\\nword=%s\\n' \"$word\" >> \"$GITHUB_OUTPUT\""
         }
       ]
     },
     "rehearse": {
-      "name": "${{ needs.offer.outputs.title }}",
+      "name": "${{ needs.offer.outputs.practiced_title }}",
       "needs": [
         "offer"
       ],
@@ -125,20 +187,41 @@
         "NODE_URL": "https://nodejs.org/dist/v22.23.2/node-v22.23.2-linux-x64.tar.gz",
         "NODE_SHA256": "b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a"
       },
-      "if": "github.ref == 'refs/heads/main' && inputs.practice && needs.offer.outputs.ready == 'yes'",
-      "environment": "publish",
+      "if": "github.ref == 'refs/heads/main' && needs.offer.outputs.whole == 'yes' && needs.offer.outputs.practiced_ready == 'yes'",
+      "environment": "offer",
+      "continue-on-error": true,
       "permissions": {},
       "timeout-minutes": 30,
       "outputs": {
-        "said": "${{ steps.stopped.outputs.said }}"
+        "said": "${{ steps.stopped.outputs.said }}",
+        "word": "${{ steps.stopped.outputs.word }}",
+        "whole": "${{ steps.whole.outputs.whole }}"
       },
       "steps": [
+        {
+          "name": "try",
+          "env": {
+            "VERSION": "${{ needs.offer.outputs.practiced_version }}"
+          },
+          "run": "printf 'rehearse: a try with Traverse %s began.\\n' \"$VERSION\" > \"$RUNNER_TEMP/tried.txt\""
+        },
+        {
+          "name": "tried",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "name": "${{ needs.offer.outputs.practiced_mark }}-try",
+            "path": "${{ runner.temp }}/tried.txt",
+            "if-no-files-found": "error",
+            "retention-days": 90,
+            "overwrite": true
+          }
+        },
         {
           "name": "room",
           "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
           "with": {
             "repository": "${{ secrets.ROOM }}",
-            "ref": "kept",
+            "ref": "practiced",
             "ssh-key": "${{ secrets.ROOM_KEY }}",
             "persist-credentials": false,
             "path": "room",
@@ -146,37 +229,69 @@
           }
         },
         {
+          "name": "programs",
+          "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "with": {
+            "repository": "${{ secrets.ROOM }}",
+            "ref": "programs",
+            "ssh-key": "${{ secrets.ROOM_KEY }}",
+            "persist-credentials": false,
+            "path": "programs",
+            "fetch-depth": 1
+          }
+        },
+        {
           "name": "same",
           "env": {
             "ROOM_GIVEN": "${{ secrets.ROOM != '' }}",
-            "KEPT_COMMIT": "${{ needs.offer.outputs.kept }}"
+            "KEPT_COMMIT": "${{ needs.offer.outputs.practiced_kept }}"
           },
-          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: Do not press again. Tell an agent: this repository does not hold the name of the signing room.'\n[ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: Do not press again. Tell an agent: the programs are not the reviewed ones.'\n[ -n \"$KEPT_COMMIT\" ] && [ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD)\" = \"$KEPT_COMMIT\" ] || stop changed 'Next: Do not press again. Tell an agent: the signed file changed after the question.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/room\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/room\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: Press again: open this run, then \"Re-run failed jobs\". If the same line comes back, tell an agent.'"
+          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; printf same > \"$RUNNER_TEMP/traverse-word\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: An agent repairs this: this repository does not hold the name of the signing room.'\n[ \"$(git -C \"$GITHUB_WORKSPACE/programs\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: An agent repairs this: the programs are not the reviewed ones.'\n[ -n \"$KEPT_COMMIT\" ] && [ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD)\" = \"$KEPT_COMMIT\" ] || stop changed 'Next: An agent repairs this: the signed file changed after the question.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: It tries again by itself. If the same word stays, an agent repairs it.'"
         },
         {
           "name": "node",
-          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\necho \"$NODE_SHA256  node.tgz\" | shasum -a 256 -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
+          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\nsum=\"shasum -a 256\"; command -v shasum > /dev/null || sum=sha256sum\necho \"$NODE_SHA256  node.tgz\" | $sum -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
         },
         {
           "name": "join",
           "env": {
-            "RELEASE_VERSION": "${{ needs.offer.outputs.version }}",
-            "FINAL_SHA256": "${{ needs.offer.outputs.final }}",
-            "INPUT_SHA256": "${{ needs.offer.outputs.input }}",
-            "SOURCE_SHA": "${{ needs.offer.outputs.commit }}",
-            "SOURCE_RUN": "${{ needs.offer.outputs.build_run }}"
+            "RELEASE_VERSION": "${{ needs.offer.outputs.practiced_version }}",
+            "FINAL_SHA256": "${{ needs.offer.outputs.practiced_final }}",
+            "INPUT_SHA256": "${{ needs.offer.outputs.practiced_input }}",
+            "SOURCE_SHA": "${{ needs.offer.outputs.practiced_commit }}",
+            "SOURCE_RUN": "${{ needs.offer.outputs.practiced_build_run }}"
           },
           "run": "node \"$RUNNER_TEMP/open/scripts/one-tap/join.mjs\""
         },
         {
           "name": "over",
-          "run": "printf '%s\\n' 'Done. The practice is over. Your approval works, and the signed file is whole. The practice put nothing out.' >> \"$GITHUB_STEP_SUMMARY\""
+          "env": {
+            "VERSION": "${{ needs.offer.outputs.practiced_version }}",
+            "SUM": "${{ needs.offer.outputs.practiced_final }}"
+          },
+          "run": "printf 'rehearse: Done. The practice with Traverse %s is green: signed, accepted by Apple, started, and whole here. sha256 %s\\n' \"$VERSION\" \"$SUM\" | tee -a \"$GITHUB_STEP_SUMMARY\" \"$RUNNER_TEMP/passed.txt\""
+        },
+        {
+          "name": "practiced",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "name": "${{ needs.offer.outputs.practiced_mark }}",
+            "path": "${{ runner.temp }}/passed.txt",
+            "if-no-files-found": "error",
+            "retention-days": 90,
+            "overwrite": true
+          }
+        },
+        {
+          "name": "whole",
+          "id": "whole",
+          "run": "echo 'whole=yes' >> \"$GITHUB_OUTPUT\""
         },
         {
           "name": "stopped",
           "id": "stopped",
           "if": "failure()",
-          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\nprintf '%s\\n' 'rehearse: STOPPED. '\"$PUBLIC\"' Next: Press again: open this run, then \"Re-run failed jobs\". If the same line comes back, tell an agent.' >> \"$GITHUB_STEP_SUMMARY\"\nfi\necho 'said=yes' >> \"$GITHUB_OUTPUT\""
+          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\nprintf '%s\\n' 'rehearse: STOPPED. '\"$PUBLIC\"' Next: It tries again by itself. If the same word stays, an agent repairs it.' >> \"$GITHUB_STEP_SUMMARY\"\nfi\nword=$(cat \"$RUNNER_TEMP/traverse-word\" 2>/dev/null || true)\n[[ $word =~ ^[a-z0-9-]{1,90}$ ]] || word=step\nprintf 'said=yes\\nword=%s\\n' \"$word\" >> \"$GITHUB_OUTPUT\""
         }
       ]
     },
@@ -188,9 +303,10 @@
       "runs-on": "ubuntu-24.04",
       "env": {
         "NODE_URL": "https://nodejs.org/dist/v22.23.2/node-v22.23.2-linux-x64.tar.gz",
-        "NODE_SHA256": "b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a"
+        "NODE_SHA256": "b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a",
+        "AFTER": "An agent repairs this: look at the releases page first."
       },
-      "if": "github.ref == 'refs/heads/main' && !inputs.practice && needs.offer.outputs.ready == 'yes'",
+      "if": "github.ref == 'refs/heads/main' && needs.offer.outputs.whole == 'yes' && needs.offer.outputs.ready == 'yes'",
       "environment": "publish",
       "permissions": {
         "contents": "write"
@@ -201,7 +317,9 @@
       },
       "timeout-minutes": 45,
       "outputs": {
-        "said": "${{ steps.stopped.outputs.said }}"
+        "said": "${{ steps.stopped.outputs.said }}",
+        "word": "${{ steps.stopped.outputs.word }}",
+        "whole": "${{ steps.whole.outputs.whole }}"
       },
       "steps": [
         {
@@ -217,16 +335,28 @@
           }
         },
         {
+          "name": "programs",
+          "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "with": {
+            "repository": "${{ secrets.ROOM }}",
+            "ref": "programs",
+            "ssh-key": "${{ secrets.ROOM_KEY }}",
+            "persist-credentials": false,
+            "path": "programs",
+            "fetch-depth": 1
+          }
+        },
+        {
           "name": "same",
           "env": {
             "ROOM_GIVEN": "${{ secrets.ROOM != '' }}",
             "KEPT_COMMIT": "${{ needs.offer.outputs.kept }}"
           },
-          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: Do not press again. Tell an agent: this repository does not hold the name of the signing room.'\n[ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: Do not press again. Tell an agent: the programs are not the reviewed ones.'\n[ -n \"$KEPT_COMMIT\" ] && [ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD)\" = \"$KEPT_COMMIT\" ] || stop changed 'Next: Do not press again. Tell an agent: the signed file changed after the question.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/room\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/room\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: Press again: open this run, then \"Re-run failed jobs\". If the same line comes back, tell an agent.'"
+          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; printf same > \"$RUNNER_TEMP/traverse-word\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: An agent repairs this: this repository does not hold the name of the signing room.'\n[ \"$(git -C \"$GITHUB_WORKSPACE/programs\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: An agent repairs this: the programs are not the reviewed ones.'\n[ -n \"$KEPT_COMMIT\" ] && [ \"$(git -C \"$GITHUB_WORKSPACE/room\" rev-parse HEAD)\" = \"$KEPT_COMMIT\" ] || stop changed 'Next: An agent repairs this: the signed file changed after the question.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: An agent repairs this: look at the releases page first.'"
         },
         {
           "name": "node",
-          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\necho \"$NODE_SHA256  node.tgz\" | shasum -a 256 -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
+          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\nsum=\"shasum -a 256\"; command -v shasum > /dev/null || sum=sha256sum\necho \"$NODE_SHA256  node.tgz\" | $sum -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
         },
         {
           "name": "join",
@@ -259,7 +389,7 @@
             "PAGE_FILE": "${{ runner.temp }}/open/page.md",
             "GITHUB_TOKEN": "${{ github.token }}"
           },
-          "run": "set -euo pipefail\nstop() { echo \"draft: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; exit 1; }\nnode \"$RUNNER_TEMP/open/scripts/release-stage.mjs\" \"$RUNNER_TEMP/traverse-in\" > \"$RUNNER_TEMP/stage.out\"\nid=$(sed -n 's/^stage: PASS draft \\([1-9][0-9]*\\)$/\\1/p' \"$RUNNER_TEMP/stage.out\")\n[[ $id =~ ^[1-9][0-9]{0,15}$ ]] || stop \"no draft number\" 'Next: Do not press again. Tell an agent: the draft of the release was not made.'\necho \"id=$id\" >> \"$GITHUB_OUTPUT\""
+          "run": "set -euo pipefail\nstop() { echo \"draft: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; printf draft > \"$RUNNER_TEMP/traverse-word\"; exit 1; }\nnode \"$RUNNER_TEMP/open/scripts/release-stage.mjs\" \"$RUNNER_TEMP/traverse-in\" > \"$RUNNER_TEMP/stage.out\"\nid=$(sed -n 's/^stage: PASS draft \\([1-9][0-9]*\\)$/\\1/p' \"$RUNNER_TEMP/stage.out\")\n[[ $id =~ ^[1-9][0-9]{0,15}$ ]] || stop \"no draft number\" 'Next: An agent repairs this: the draft of the release was not made.'\necho \"id=$id\" >> \"$GITHUB_OUTPUT\""
         },
         {
           "name": "passed",
@@ -335,13 +465,97 @@
           "run": "printf 'done: Done. Traverse %s is out.\\n' \"$VERSION\" >> \"$GITHUB_STEP_SUMMARY\""
         },
         {
+          "name": "whole",
+          "id": "whole",
+          "run": "echo 'whole=yes' >> \"$GITHUB_OUTPUT\""
+        },
+        {
           "name": "stopped",
           "id": "stopped",
           "if": "failure()",
           "env": {
             "PUBLISHED": "${{ steps.publish.outcome }}"
           },
-          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\ncase \"$PUBLISHED\" in\nsuccess) printf '%s\\n' 'publish: STOPPED after the release went out. It is public. Next: Do not press again. Tell an agent: look at the releases page first.' >> \"$GITHUB_STEP_SUMMARY\" ;;\nfailure) printf '%s\\n' 'publish: STOPPED while the release went out. Next: Do not press again. Tell an agent: look at the releases page first.' >> \"$GITHUB_STEP_SUMMARY\" ;;\n*) printf '%s\\n' 'publish: STOPPED. '\"$PUBLIC\"' Next: Press again: open this run, then \"Re-run failed jobs\". If the same line comes back, tell an agent.' >> \"$GITHUB_STEP_SUMMARY\" ;;\nesac\nfi\necho 'said=yes' >> \"$GITHUB_OUTPUT\""
+          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\ncase \"$PUBLISHED\" in\nsuccess) printf '%s\\n' 'publish: STOPPED after the release went out. It is public. Next: An agent repairs this: look at the releases page first.' >> \"$GITHUB_STEP_SUMMARY\" ;;\nfailure) printf '%s\\n' 'publish: STOPPED while the release went out. Next: An agent repairs this: look at the releases page first.' >> \"$GITHUB_STEP_SUMMARY\" ;;\n*) printf '%s\\n' 'publish: STOPPED. '\"$PUBLIC\"' Next: An agent repairs this: look at the releases page first.' >> \"$GITHUB_STEP_SUMMARY\" ;;\nesac\nfi\nword=$(cat \"$RUNNER_TEMP/traverse-word\" 2>/dev/null || true)\n[[ $word =~ ^[a-z0-9-]{1,90}$ ]] || word=step\nprintf 'said=yes\\nword=%s\\n' \"$word\" >> \"$GITHUB_OUTPUT\""
+        }
+      ]
+    },
+    "page": {
+      "name": "page",
+      "needs": [
+        "offer",
+        "publish"
+      ],
+      "runs-on": "ubuntu-24.04",
+      "env": {
+        "NODE_URL": "https://nodejs.org/dist/v22.23.2/node-v22.23.2-linux-x64.tar.gz",
+        "NODE_SHA256": "b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a",
+        "PUBLIC": "The download page or the front page may be behind."
+      },
+      "if": "!cancelled() && github.ref == 'refs/heads/main' && needs.offer.outputs.whole == 'yes'",
+      "environment": "offer",
+      "continue-on-error": true,
+      "permissions": {
+        "contents": "write"
+      },
+      "concurrency": {
+        "group": "page",
+        "cancel-in-progress": false
+      },
+      "timeout-minutes": 15,
+      "outputs": {
+        "said": "${{ steps.stopped.outputs.said }}",
+        "word": "${{ steps.stopped.outputs.word }}",
+        "whole": "${{ steps.whole.outputs.whole }}"
+      },
+      "steps": [
+        {
+          "name": "node",
+          "run": "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-all-errors --connect-timeout 30 -o node.tgz \"$NODE_URL\"\nsum=\"shasum -a 256\"; command -v shasum > /dev/null || sum=sha256sum\necho \"$NODE_SHA256  node.tgz\" | $sum -c -\nmkdir node\ntar -C node --strip-components=1 -xzf node.tgz\necho \"$RUNNER_TEMP/node/bin\" >> \"$GITHUB_PATH\""
+        },
+        {
+          "name": "programs",
+          "uses": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "with": {
+            "repository": "${{ secrets.ROOM }}",
+            "ref": "programs",
+            "ssh-key": "${{ secrets.ROOM_KEY }}",
+            "persist-credentials": false,
+            "path": "programs",
+            "fetch-depth": 1
+          }
+        },
+        {
+          "name": "same",
+          "env": {
+            "ROOM_GIVEN": "${{ secrets.ROOM != '' }}"
+          },
+          "run": "set -euo pipefail\nstop() { echo \"same: STOPPED: $1. $PUBLIC $2\" | tee -a \"$GITHUB_STEP_SUMMARY\"; : > \"$RUNNER_TEMP/traverse-said\"; printf same > \"$RUNNER_TEMP/traverse-word\"; exit 1; }\n[ \"$ROOM_GIVEN\" = true ] || stop room 'Next: An agent repairs this: this repository does not hold the name of the signing room.'\n[ \"$(git -C \"$GITHUB_WORKSPACE/programs\" rev-parse HEAD:scripts 2>/dev/null)\" = \"$PROGRAMS\" ] || stop programs 'Next: An agent repairs this: the programs are not the reviewed ones.'\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_INDEX_FILE=\"$RUNNER_TEMP/programs.index\"\nmkdir -m 0700 \"$RUNNER_TEMP/open\" \"$RUNNER_TEMP/open/scripts\"\n{ git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false read-tree \"$PROGRAMS\" && git -C \"$GITHUB_WORKSPACE/programs\" -c core.sparseCheckout=false -c core.attributesFile=/dev/null -c core.autocrlf=false --work-tree=\"$RUNNER_TEMP/open/scripts\" checkout-index -a; } > /dev/null 2>&1 || stop \"the programs could not be written\" 'Next: It tries again by itself. If the same word stays, an agent repairs it.'"
+        },
+        {
+          "name": "page",
+          "env": {
+            "HERE_TOKEN": "${{ github.token }}"
+          },
+          "run": "node \"$RUNNER_TEMP/open/scripts/one-tap/page.mjs\""
+        },
+        {
+          "name": "readme",
+          "env": {
+            "HERE_TOKEN": "${{ github.token }}"
+          },
+          "run": "node \"$RUNNER_TEMP/open/scripts/one-tap/readme.mjs\""
+        },
+        {
+          "name": "whole",
+          "id": "whole",
+          "run": "echo 'whole=yes' >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "name": "stopped",
+          "id": "stopped",
+          "if": "failure()",
+          "run": "set -eu\nif [ ! -e \"$RUNNER_TEMP/traverse-said\" ]; then\nprintf '%s\\n' 'page: STOPPED. '\"$PUBLIC\"' Next: It tries again by itself. If the same word stays, an agent repairs it.' >> \"$GITHUB_STEP_SUMMARY\"\nfi\nword=$(cat \"$RUNNER_TEMP/traverse-word\" 2>/dev/null || true)\n[[ $word =~ ^[a-z0-9-]{1,90}$ ]] || word=step\nprintf 'said=yes\\nword=%s\\n' \"$word\" >> \"$GITHUB_OUTPUT\""
         }
       ]
     },
@@ -349,9 +563,10 @@
       "needs": [
         "offer",
         "rehearse",
-        "publish"
+        "publish",
+        "page"
       ],
-      "if": "always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))",
+      "if": "always() && ((needs.offer.result != 'skipped' && needs.offer.outputs.whole != 'yes') || (needs.rehearse.result != 'skipped' && needs.rehearse.outputs.whole != 'yes') || (needs.publish.result != 'skipped' && needs.publish.outputs.whole != 'yes') || (needs.page.result != 'skipped' && needs.page.outputs.whole != 'yes'))",
       "runs-on": "ubuntu-24.04",
       "permissions": {},
       "timeout-minutes": 5,
@@ -359,14 +574,16 @@
         {
           "name": "end",
           "env": {
-            "OFFER": "${{ needs.offer.result }}",
+            "OFFER": "${{ needs.offer.result != 'skipped' && needs.offer.outputs.whole != 'yes' }}",
             "OFFER_SAID": "${{ needs.offer.outputs.said }}",
-            "REHEARSE": "${{ needs.rehearse.result }}",
+            "REHEARSE": "${{ needs.rehearse.result != 'skipped' && needs.rehearse.outputs.whole != 'yes' }}",
             "REHEARSE_SAID": "${{ needs.rehearse.outputs.said }}",
-            "PUBLISH": "${{ needs.publish.result }}",
-            "PUBLISH_SAID": "${{ needs.publish.outputs.said }}"
+            "PUBLISH": "${{ needs.publish.result != 'skipped' && needs.publish.outputs.whole != 'yes' }}",
+            "PUBLISH_SAID": "${{ needs.publish.outputs.said }}",
+            "PAGE": "${{ needs.page.result != 'skipped' && needs.page.outputs.whole != 'yes' }}",
+            "PAGE_SAID": "${{ needs.page.outputs.said }}"
           },
-          "run": "set -eu\nline() { case \"$2\" in failure | cancelled) [ -n \"$3\" ] || printf '%s: %s\\n' \"$1\" \"GitHub's machine broke off. $4\" >> \"$GITHUB_STEP_SUMMARY\" ;; esac; }\nline offer \"$OFFER\" \"$OFFER_SAID\" \"$PUBLIC Next: Press again: open this run, then \\\"Re-run failed jobs\\\". If the same line comes back, tell an agent.\"\nline rehearse \"$REHEARSE\" \"$REHEARSE_SAID\" \"$PUBLIC Next: Press again: open this run, then \\\"Re-run failed jobs\\\". If the same line comes back, tell an agent.\"\nline publish \"$PUBLISH\" \"$PUBLISH_SAID\" \"The release may be out. Next: Do not press again. Tell an agent: look at the releases page first.\""
+          "run": "set -eu\nline() { if [ \"$2\" = true ] && [ -z \"$3\" ]; then printf '%s: %s\\n' \"$1\" \"GitHub's machine broke off. $4\" >> \"$GITHUB_STEP_SUMMARY\"; fi; }\nline offer \"$OFFER\" \"$OFFER_SAID\" \"$PUBLIC Next: It tries again by itself. If the same word stays, an agent repairs it.\"\nline rehearse \"$REHEARSE\" \"$REHEARSE_SAID\" \"$PUBLIC Next: It tries again by itself. If the same word stays, an agent repairs it.\"\nline publish \"$PUBLISH\" \"$PUBLISH_SAID\" \"The release may be out. Next: An agent repairs this: look at the releases page first.\"\nline page \"$PAGE\" \"$PAGE_SAID\" \"The download page or the front page may be behind. Next: It tries again by itself. If the same word stays, an agent repairs it.\""
         }
       ]
     }
